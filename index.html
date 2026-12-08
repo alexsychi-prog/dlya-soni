@@ -65,8 +65,8 @@ body{
   position:relative;
 }
 .steps{display:flex;gap:6px;justify-content:center;margin-bottom:28px}
-.steps i{width:22px;height:4px;border-radius:4px;background:var(--line);transition:background .4s,width .4s}
-.steps i.on{background:var(--blush);width:34px}
+.steps i{width:16px;height:4px;border-radius:4px;background:var(--line);transition:background .4s,width .4s}
+.steps i.on{background:var(--blush);width:30px}
 .steps i.done{background:rgba(244,166,184,.5)}
 
 .scene{display:flex;flex-direction:column;gap:22px;text-align:center}
@@ -115,6 +115,14 @@ h2{font-size:clamp(34px,8.5vw,50px)}
 .opt .dot{flex:none;width:18px;height:18px;border-radius:50%;border:1.5px solid var(--muted);display:grid;place-items:center;transition:all .25s}
 .opt.picked{border-color:var(--blush);background:rgba(244,166,184,.14)}
 .opt.picked .dot{border-color:var(--blush);background:var(--blush);box-shadow:0 0 0 4px rgba(244,166,184,.2)}
+.opt.wrong{opacity:.38;text-decoration:line-through;cursor:default;animation:shake .45s}
+.opt.wrong .dot{border-color:var(--muted);background:transparent}
+@keyframes shake{0%,100%{transform:none}20%{transform:translateX(-7px)}40%{transform:translateX(6px)}60%{transform:translateX(-4px)}80%{transform:translateX(3px)}}
+.cal-nav{display:flex;gap:6px}
+.navbtn{width:36px;height:36px;border-radius:50%;border:1px solid var(--line);background:transparent;color:var(--ink);font:600 18px/1 var(--font-ui);cursor:pointer;display:grid;place-items:center}
+.navbtn:disabled{opacity:.25;cursor:default}
+.navbtn:focus-visible{outline:2px solid var(--champagne);outline-offset:3px}
+.day.miss{color:rgba(247,235,230,.3);text-decoration:line-through;animation:shake .45s}
 .react{min-height:30px}
 .react .note{animation:enter .5s both}
 
@@ -275,7 +283,20 @@ h2{font-size:clamp(34px,8.5vw,50px)}
     }
   ];
 
-  const TOTAL_STEPS = 7;
+  // Последний раз гуляли 10 августа
+  const WALK = { month: 7, day: 10 };
+  // Свидание нужно выбрать до 4 января (дальше сессия и работа)
+  const DEADLINE = new Date(2027, 0, 4);
+  const NICKNAMES = [
+    ["Шапудейко", false, "Мило, но нет"],
+    ["Солнышко", false, "Тепло, но не то"],
+    ["Соня 2", false, "А кто тогда Соня 1? Шучу, нет"],
+    ["Гимка", false, "Гимка?! Нет конечно"],
+    ["Красотка", true, "Конечно. Красотка и есть"]
+  ];
+  const QCOUNT = QUESTIONS.length + 2;
+
+  const TOTAL_STEPS = 10;
   const state = { step: 0, answers: {}, date: null, time: null };
   const view = document.getElementById("view");
   const stepsEl = document.getElementById("steps");
@@ -336,12 +357,12 @@ h2{font-size:clamp(34px,8.5vw,50px)}
         react.innerHTML = "";
         react.appendChild(h("p", { class: "note", text: reply }));
         burst(b);
-        setTimeout(() => (i + 1 < QUESTIONS.length ? question(i + 1) : bigQuestion()), 1300);
+        setTimeout(() => (i + 1 < QUESTIONS.length ? question(i + 1) : lastWalk()), 1300);
       });
       opts.appendChild(b);
     });
     show(h("section", {},
-      h("div", { class: "eyebrow", text: `вопрос ${i + 1} из ${QUESTIONS.length}` }),
+      h("div", { class: "eyebrow", text: `вопрос ${i + 1} из ${QCOUNT}` }),
       h("h2", { text: q.title }),
       h("p", { class: "note", text: q.sub }),
       opts,
@@ -349,11 +370,121 @@ h2{font-size:clamp(34px,8.5vw,50px)}
     ), i + 1);
   }
 
+  function lastWalk() {
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const minMonth = new Date(today.getFullYear() - 1, today.getMonth(), 1);
+    const maxMonth = new Date(today.getFullYear(), today.getMonth(), 1);
+    let cursor = new Date(maxMonth);
+    let misses = 0, found = false;
+    const funny = [
+      "Не-а. В тот день я точно спал до обеда",
+      "Мимо. Даже голуби у подъезда помнят лучше",
+      "Это был сон. Красивый, но сон",
+      "Нет. А с кем ты тогда гуляла, признавайся?",
+      "Холодно. Как в декабре без шапки",
+      "Если бы мы гуляли в тот день, я бы запомнил",
+      "Нет, в тот день шёл дождь из фрикаделек",
+      "Почти. Хотя нет, вообще не почти",
+      "Неправильно, но я ценю твой оптимизм"
+    ];
+    let lastFunny = -1;
+    const missed = new Set();
+    const react = h("div", { class: "react" });
+    const say = (txt) => { react.innerHTML = ""; react.appendChild(h("p", { class: "note", text: txt })); };
+    const title = h("div", { class: "m" });
+    const prev = h("button", { class: "navbtn", id: "wprev", "aria-label": "Предыдущий месяц" }, "‹");
+    const next = h("button", { class: "navbtn", id: "wnext", "aria-label": "Следующий месяц" }, "›");
+    const grid = h("div", { class: "grid", role: "grid" });
+    const go = h("button", { class: "btn", id: "walkNext", hidden: "", onclick: () => nickname() }, "Срочно исправляем");
+
+    function render() {
+      title.textContent = cursor.toLocaleDateString("ru-RU", { month: "long", year: "numeric" }).replace(" г.", "");
+      prev.disabled = cursor <= minMonth;
+      next.disabled = cursor >= maxMonth;
+      grid.innerHTML = "";
+      ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"].forEach((w, i) => grid.appendChild(h("div", { class: "wd" + (i > 4 ? " we" : ""), text: w })));
+      const first = new Date(cursor);
+      const pad = (first.getDay() + 6) % 7;
+      for (let i = 0; i < pad; i++) grid.appendChild(h("div"));
+      const daysIn = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 0).getDate();
+      for (let n = 1; n <= daysIn; n++) {
+        const d = new Date(cursor.getFullYear(), cursor.getMonth(), n);
+        const key = +d;
+        const isWalk = d.getMonth() === WALK.month && n === WALK.day;
+        const b = h("button", {
+          class: "day" + (missed.has(key) ? " miss" : "") + (found && isWalk ? " sel" : "") + (+d === +today ? " today" : ""),
+          id: "w" + d.getMonth() + "-" + n, "aria-label": fmtDate(d)
+        }, String(n));
+        if (d > today || found) b.disabled = true;
+        b.addEventListener("click", () => pick(d, b, isWalk));
+        grid.appendChild(b);
+      }
+    }
+    function pick(d, b, isWalk) {
+      if (isWalk) {
+        found = true;
+        render();
+        say("Офигеть, уже 100 500 лет прошло");
+        burst(grid.querySelector(".day.sel"), 50);
+        go.hidden = false;
+        return;
+      }
+      misses++;
+      missed.add(+d);
+      b.classList.add("miss");
+      const daysAgo = Math.round((today - d) / 864e5);
+      let txt;
+      if (d.getMonth() === WALK.month) txt = "Горячо! Очень близко";
+      else if (daysAgo < 60) txt = "Если бы! Мы так давно не гуляли";
+      else { let k; do { k = Math.floor(Math.random() * funny.length); } while (k === lastFunny); lastFunny = k; txt = funny[k]; }
+      if (misses === 4) txt += ". Подсказка: было ещё лето";
+      if (misses === 7) txt += ". Ладно, это был август";
+      say(txt);
+    }
+    prev.addEventListener("click", () => { cursor = new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1); render(); });
+    next.addEventListener("click", () => { cursor = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1); render(); });
+    render();
+    show(h("section", {},
+      h("div", { class: "eyebrow", text: `вопрос ${QUESTIONS.length + 1} из ${QCOUNT} · про нас` }),
+      h("h2", {}, "Когда мы последний раз ", h("span", { class: "shine", text: "гуляли?" })),
+      h("p", { class: "note", text: "листай календарь, найди тот самый день" }),
+      h("div", { class: "cal" }, h("div", { class: "cal-head" }, title, h("div", { class: "cal-nav" }, prev, next)), grid),
+      react, go
+    ), 4);
+  }
+
+  function nickname() {
+    const react = h("div", { class: "react" });
+    const opts = h("div", { class: "opts", role: "group", "aria-label": "Как ты у меня подписана" });
+    let done = false;
+    NICKNAMES.forEach(([label, right, reply], idx) => {
+      const b = h("button", { class: "opt", id: "nick" + idx }, h("span", { class: "dot" }), h("span", { text: label }));
+      b.addEventListener("click", () => {
+        if (done || b.classList.contains("wrong")) return;
+        react.innerHTML = "";
+        react.appendChild(h("p", { class: "note", text: reply }));
+        if (!right) { b.classList.add("wrong"); b.setAttribute("aria-disabled", "true"); return; }
+        done = true;
+        b.classList.add("picked");
+        burst(b, 50);
+        setTimeout(() => gift(), 1600);
+      });
+      opts.appendChild(b);
+    });
+    show(h("section", {},
+      h("div", { class: "eyebrow", text: `вопрос ${QCOUNT} из ${QCOUNT} · про нас` }),
+      h("h2", {}, "Как ты у меня ", h("span", { class: "shine", text: "подписана?" })),
+      h("p", { class: "note", text: "в телефоне, в контактах" }),
+      opts, react
+    ), 5);
+  }
+
   function bigQuestion() {
     const noLines = ["Нет", "Точно?", "Подумай ещё", "Ну пожалуйста", "Последний шанс", "Ладно, жми «Да»"];
     let tries = 0;
     const arena = h("div", { class: "arena" });
-    const yes = h("button", { class: "btn yes", id: "yes", onclick: () => gift() }, "Да");
+    const yes = h("button", { class: "btn yes", id: "yes" }, "Да");
+    yes.addEventListener("click", () => { burst(yes, 70); setTimeout(() => pickDate(), 450); });
     const no = h("button", { class: "btn ghost no", id: "no" }, "Нет");
     const dodge = (e) => {
       if (e) e.preventDefault();
@@ -384,17 +515,16 @@ h2{font-size:clamp(34px,8.5vw,50px)}
       h("div", { class: "eyebrow", text: "и главный вопрос" }),
       h("h2", {}, "Пойдёшь со мной ", h("span", { class: "shine", text: "на свидание?" })),
       arena
-    ), 4);
+    ), 7);
   }
 
   function gift() {
-    burst(document.getElementById("yes"), 60);
     const box = h("button", { class: "gift", id: "gift", "aria-label": "Открыть подарок" },
       h("span", { class: "box" }), h("span", { class: "rib-v" }), h("span", { class: "lid" }), h("span", { class: "bow" }));
     const tap = h("div", { class: "tap", text: "нажми на коробку" });
     const stageEl = h("div", { class: "bouquet-wrap" }, box);
     const after = h("div", { class: "scene", hidden: "" });
-    const title = h("h2", {}, "Ура! ", h("span", { class: "shine", text: "А это тебе" }));
+    const title = h("h2", {}, "А это ", h("span", { class: "shine", text: "тебе" }));
 
     box.addEventListener("click", () => {
       if (box.classList.contains("open")) return;
@@ -416,28 +546,31 @@ h2{font-size:clamp(34px,8.5vw,50px)}
         tgIcon(30),
         h("p", {}, h("b", { text: "Цветочки уже в Telegram. " }), "Загляни к себе в профиль: там подарок от меня, он останется у тебя насовсем.")
       ),
-      h("button", { class: "btn", id: "toDate", onclick: () => pickDate() }, "Теперь выберем день")
+      h("button", { class: "btn", id: "toAsk", onclick: () => bigQuestion() }, "Спасибо! А дальше?")
     );
 
     show(h("section", {},
       title,
       h("p", { class: "note", text: "маленький подарок, чтобы день стал лучше" }),
       stageEl, tap, after
-    ), 5);
+    ), 6);
   }
 
   function pickDate() {
     const today = new Date(); today.setHours(0, 0, 0, 0);
     const start = new Date(today);
     start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
+    const lastDay = new Date(Math.max(DEADLINE - 864e5, +today));
+    const end = new Date(lastDay);
+    end.setDate(end.getDate() + (7 - ((end.getDay() + 6) % 7) - 1));
     const days = [];
-    for (let i = 0; i < 28; i++) { const d = new Date(start); d.setDate(start.getDate() + i); days.push(d); }
+    for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) days.push(new Date(d));
 
     const monthName = (d) => d.toLocaleDateString("ru-RU", { month: "long" });
     const m1 = monthName(today), m2 = monthName(days[days.length - 1]);
     const head = h("div", { class: "cal-head" },
       h("div", { class: "m", text: m1 === m2 ? m1 : `${m1} · ${m2}` }),
-      h("div", { class: "hint", text: "ближайшие 3 недели" }));
+      h("div", { class: "hint", text: "до 4 января" }));
 
     const grid = h("div", { class: "grid", role: "grid" });
     ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"].forEach((w, i) => grid.appendChild(h("div", { class: "wd" + (i > 4 ? " we" : ""), text: w })));
@@ -454,7 +587,7 @@ h2{font-size:clamp(34px,8.5vw,50px)}
     };
 
     days.forEach((d, i) => {
-      const past = d < today;
+      const past = d < today || d > lastDay;
       const we = d.getDay() === 0 || d.getDay() === 6;
       const b = h("button", {
         class: "day" + (we ? " we" : "") + (+d === +today ? " today" : ""),
@@ -476,11 +609,12 @@ h2{font-size:clamp(34px,8.5vw,50px)}
     go.addEventListener("click", () => ticket());
     refresh();
     show(h("section", {},
-      h("div", { class: "eyebrow", text: "последний шаг" }),
+      h("div", { class: "eyebrow", text: "ура! последний шаг" }),
       h("h2", {}, "Когда ", h("span", { class: "shine", text: "увидимся?" })),
+      h("p", { class: "lead", text: "Выбери день до 4 января. Потом у меня экзамены и работа, а я хочу успеть увидеть тебя раньше." }),
       h("div", { class: "cal" }, head, grid),
       times, line, go
-    ), 6);
+    ), 8);
   }
 
   function ticket() {
@@ -531,7 +665,7 @@ h2{font-size:clamp(34px,8.5vw,50px)}
       ),
       toast, box,
       h("p", { class: "note", text: "до встречи ♡" })
-    ), 7);
+    ), 9);
     for (let i = 0; i < 4; i++) setTimeout(() => burst(view.querySelector(".ticket"), 40), i * 250);
   }
 
